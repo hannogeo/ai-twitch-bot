@@ -66,7 +66,7 @@ async function toggleBot() {
   botState.running = true;
   send('bot:status', { running: true });
 
-  const merged = { ...bot.data, ...eff };
+  const merged = { ...bot.data, ...eff, MAX_CHARS: Math.max(25, Math.min(500, Number(ai.get('max_chars')) || 500)) };
   const irc = new IRCBot(merged, aiModule, log);
   botState.irc = irc;
 
@@ -205,6 +205,10 @@ ipcMain.handle('config:save-ai', (_e, patch) => {
   if (patch && typeof patch === 'object') {
     if ('api_key' in patch) ai.set('api_key', patch.api_key);
     if ('system_instruction' in patch) ai.set('system_instruction', patch.system_instruction);
+    if ('max_chars' in patch) {
+      const n = Number(patch.max_chars);
+      ai.set('max_chars', Number.isFinite(n) ? Math.max(25, Math.min(500, Math.round(n))) : 500);
+    }
     ai.save();
     aiModule._initClient();
   }

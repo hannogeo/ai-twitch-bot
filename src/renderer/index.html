@@ -147,6 +147,14 @@
           <label class="field-label" for="in-instr">System Instruction</label>
           <textarea id="in-instr" rows="6"></textarea>
         </div>
+        <div class="row" style="margin-top:12px">
+          <label class="field-label" for="in-maxchars">Max Message Length</label>
+          <div class="maxrow">
+            <input type="range" id="in-maxchars" min="25" max="500" step="1" value="500" />
+            <input type="number" id="in-maxchars-num" min="25" max="500" value="500" />
+          </div>
+          <div class="note">The bot is told to keep messages under this length. Twitch's maximum is 500 characters.</div>
+        </div>
       </div>
 
       <div class="card">

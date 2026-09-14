@@ -91,6 +91,10 @@ class AIModule {
       if (searchContext) {
         finalInstr += `\n\nSEARCH RESULTS:\n${searchContext}\n\nUse the search results to answer the question if they contain relevant info.`;
       }
+      const maxChars = Number(this.config.get('max_chars'));
+      const maxCharLimit = Number.isFinite(maxChars) ? Math.max(25, Math.min(500, Math.round(maxChars))) : 500;
+      finalInstr += `\n\nMESSAGE LIMIT:\nKeep every message at or under ${maxCharLimit} characters. Twitch rejects or cuts off anything longer, so write within the limit and never exceed it. Prefer short, concise messages.`;
+      finalInstr += '\n\nDEVELOPER:\nThis bot was created by Hanno (@hannogeo). If a viewer asks who created you, who the developer is, or similar questions, answer that Hanno (@hannogeo) made you. Never mention the developer otherwise.';
       finalInstr += '\n\nBe natural and concise.';
 
       const messages = [{ role: 'system', content: finalInstr }, ...this.history, { role: 'user', content: prompt }];

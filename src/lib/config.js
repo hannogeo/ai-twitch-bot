@@ -21,6 +21,7 @@ const AI_DEFAULTS = {
   api_key: '',
   system_instruction: 'You are a helpful AI Twitch bot.',
   chatter_context: {},
+  max_chars: 500,
 };
 
 class JsonConfig {

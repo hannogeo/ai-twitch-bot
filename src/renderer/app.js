@@ -298,6 +298,9 @@ function renderAiConfig() {
   const cfg = state.config.ai;
   $('#in-key').value = cfg.api_key || '';
   $('#in-instr').value = cfg.system_instruction || '';
+  const mc = clampMaxChars(cfg.max_chars);
+  $('#in-maxchars').value = mc;
+  $('#in-maxchars-num').value = mc;
   renderContexts();
 }
 
@@ -354,13 +357,21 @@ function renderContexts() {
   }
 }
 
+function clampMaxChars(n) {
+  const v = Math.round(Number(n) || 500);
+  return Math.max(25, Math.min(500, v));
+}
+
 async function saveAi() {
+  const maxChars = clampMaxChars($('#in-maxchars-num').value);
   await bridge.saveAiConfig({
     api_key: $('#in-key').value.trim(),
     system_instruction: $('#in-instr').value.trim(),
+    max_chars: maxChars,
   });
   state.config.ai.api_key = $('#in-key').value.trim();
   state.config.ai.system_instruction = $('#in-instr').value.trim();
+  state.config.ai.max_chars = maxChars;
   toast('AI settings saved');
 }
 
@@ -428,6 +439,13 @@ function wireEvents() {
     input.type = hidden ? 'text' : 'password';
     $('#toggle-key').classList.toggle('visible', hidden);
     $('#toggle-key').setAttribute('aria-label', hidden ? 'Hide Groq API key' : 'Show Groq API key');
+  });
+
+  $('#in-maxchars').addEventListener('input', () => {
+    $('#in-maxchars-num').value = $('#in-maxchars').value;
+  });
+  $('#in-maxchars-num').addEventListener('input', () => {
+    $('#in-maxchars').value = clampMaxChars($('#in-maxchars-num').value);
   });
 
   $('#ctx-add').addEventListener('click', async () => {

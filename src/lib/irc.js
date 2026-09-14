@@ -184,13 +184,20 @@ class IRCBot {
     if (!response || this.stopped) return;
 
     const msgId = tags.id;
+    const maxChars = Math.max(25, Math.min(500, Number(cfg.MAX_CHARS) || 500));
+    let content = msgId ? response : `@${user} ${response}`;
+    if (content.length > maxChars) {
+      const cut = content.slice(0, maxChars);
+      const lastSpace = cut.lastIndexOf(' ');
+      content = (lastSpace > 0 ? cut.slice(0, lastSpace) : cut).trim();
+    }
     let sent;
     if (msgId) {
-      sent = await this._rateLimitedSend(`@reply-parent-msg-id=${msgId} PRIVMSG #${cfg.CHANNEL} :${response}\r\n`);
+      sent = await this._rateLimitedSend(`@reply-parent-msg-id=${msgId} PRIVMSG #${cfg.CHANNEL} :${content}\r\n`);
     } else {
-      sent = await this._rateLimitedSend(`PRIVMSG #${cfg.CHANNEL} :@${user} ${response}\r\n`);
+      sent = await this._rateLimitedSend(`PRIVMSG #${cfg.CHANNEL} :${content}\r\n`);
     }
-    this.logCallback(sent ? `BOT -> ${user}: ${response}` : `BOT -> ${user}: ${response} (SEND FAILED)`);
+    this.logCallback(sent ? `BOT -> ${user}: ${content}` : `BOT -> ${user}: ${content} (SEND FAILED)`);
   }
 
   run() {

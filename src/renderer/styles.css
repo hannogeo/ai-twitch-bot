@@ -604,8 +604,33 @@ textarea:focus-visible {
   display: none;
 }
 
+.maxrow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.maxrow input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+
+.maxrow input[type="number"] {
+  width: 80px;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.maxrow input[type="number"]::-webkit-inner-spin-button,
+.maxrow input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
 input[type="text"],
 input[type="password"],
+input[type="number"],
 textarea {
   width: 100%;
   background: var(--bg);
