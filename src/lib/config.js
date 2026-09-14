@@ -13,6 +13,7 @@ const BOT_DEFAULTS = {
   TRIGGER_REP: true,
   TRIGGER_OTHER_REP: true,
   COMMANDS: '!ai, !aichat',
+  STREAMER_USER: '',
   TWITCH_AUTH: { streamer: {}, bot: {} },
 };
 

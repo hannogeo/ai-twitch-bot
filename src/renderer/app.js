@@ -152,35 +152,26 @@ function accountEl(container, key, title, subtitle) {
 function renderAuth() {
   const botCfg = state.config.bot;
   const auth = botCfg.TWITCH_AUTH || {};
-  const streamer = auth.streamer || {};
   const botAccount = auth.bot || {};
 
-  const s = accountEl(
-    $('#account-streamer'),
-    'streamer',
-    'Streamer Account',
-    'The account whose channel the bot chats in. If no bot account is set, the bot also sends messages as this account.'
-  );
   const b = accountEl(
     $('#account-bot'),
     'bot',
-    'Bot Account (optional)',
-    'By default the bot sends messages as you. Sign in a different account here to send messages as it instead.'
+    'Bot Account',
+    'The account that reads and writes chat messages.'
   );
 
-  for (const [entry, el] of [[streamer, s], [botAccount, b]]) {
-    const name = entry.display_name || entry.login || '';
-    if (name) {
-      el.status.textContent = `Signed in as @${name}`;
-      el.status.classList.add('signed-in');
-      el.signInBtn.style.display = 'none';
-      el.signOutBtn.style.display = '';
-    } else {
-      el.status.textContent = 'Not signed in';
-      el.status.classList.remove('signed-in');
-      el.signInBtn.style.display = '';
-      el.signOutBtn.style.display = 'none';
-    }
+  const name = botAccount.display_name || botAccount.login || '';
+  if (name) {
+    b.status.textContent = `Signed in as @${name}`;
+    b.status.classList.add('signed-in');
+    b.signInBtn.style.display = 'none';
+    b.signOutBtn.style.display = '';
+  } else {
+    b.status.textContent = 'Not signed in';
+    b.status.classList.remove('signed-in');
+    b.signInBtn.style.display = '';
+    b.signOutBtn.style.display = 'none';
   }
 }
 
@@ -276,6 +267,7 @@ function renderBotConfig() {
   $('#sw-rep').checked = !!cfg.TRIGGER_REP;
   $('#sw-other-rep').checked = !!cfg.TRIGGER_OTHER_REP;
   $('#in-cmds').value = cfg.COMMANDS || '!ai, !aichat';
+  $('#in-streamer-user').value = cfg.STREAMER_USER || '';
   const effNick = nickLabel();
   $('#sw-tag-label').textContent = `Activate on @${effNick || 'Bot'} Tag`;
   renderAuth();
@@ -283,7 +275,7 @@ function renderBotConfig() {
 
 function nickLabel() {
   const auth = (state.config.bot.TWITCH_AUTH || {});
-  return ((auth.bot && auth.bot.login) || (auth.streamer && auth.streamer.login) || '').replace(/^#/, '');
+  return (auth.bot && auth.bot.login || '').replace(/^#/, '');
 }
 
 async function saveBot() {
@@ -295,6 +287,7 @@ async function saveBot() {
     TRIGGER_REP: $('#sw-rep').checked,
     TRIGGER_OTHER_REP: $('#sw-other-rep').checked,
     COMMANDS: $('#in-cmds').value.trim(),
+    STREAMER_USER: $('#in-streamer-user').value.replace(/^#/, '').trim().toLowerCase(),
   });
   toast('Bot settings saved');
 }

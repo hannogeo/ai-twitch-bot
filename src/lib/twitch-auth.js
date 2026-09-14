@@ -126,7 +126,6 @@ async function refreshStoredTokens(bot) {
 
 function getEffectiveSettings(bot) {
   const auth = bot.get('TWITCH_AUTH') || {};
-  const streamer = auth.streamer || {};
   const botAccount = auth.bot || {};
 
   let nick = '';
@@ -134,12 +133,9 @@ function getEffectiveSettings(bot) {
   if (botAccount.login) {
     nick = botAccount.login;
     token = _accountToken(botAccount);
-  } else if (streamer.login) {
-    nick = streamer.login;
-    token = _accountToken(streamer);
   }
 
-  const channel = (streamer.login || '').toLowerCase();
+  const channel = (bot.get('STREAMER_USER') || '').replace(/^#/, '').trim().toLowerCase();
 
   return {
     CHANNEL: channel,

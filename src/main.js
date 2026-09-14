@@ -193,7 +193,7 @@ ipcMain.handle('config:get', () => ({ bot: bot.data, ai: ai.data, version: VERSI
 
 ipcMain.handle('config:save-bot', (_e, patch) => {
   if (patch && typeof patch === 'object') {
-    for (const key of ['CONNECT_MSG_ENABLED', 'DISCONNECT_MSG_ENABLED', 'TRIGGER_TAG', 'TRIGGER_CMD', 'TRIGGER_REP', 'TRIGGER_OTHER_REP', 'COMMANDS']) {
+    for (const key of ['CONNECT_MSG_ENABLED', 'DISCONNECT_MSG_ENABLED', 'TRIGGER_TAG', 'TRIGGER_CMD', 'TRIGGER_REP', 'TRIGGER_OTHER_REP', 'COMMANDS', 'STREAMER_USER']) {
       if (key in patch) bot.set(key, patch[key]);
     }
     bot.save();
