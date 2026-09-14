@@ -141,6 +141,8 @@
     border: 1px solid var(--border);
     border-radius: 16px;
     padding: 20px 20px 8px;
+    user-select: none;
+    -webkit-user-select: none;
   }
   .chat-head {
     display: flex;
@@ -270,7 +272,7 @@
 <section class="hero wrap" id="top">
   <div>
     <h1>A chatbot that talks to your chat.</h1>
-    <p class="lede">AI Twitch Bot joins your channel and replies to viewers on its own. It answers questions, keeps up with the conversation, and hops online to search the web when it needs current info.</p>
+    <p class="lede">AI Twitch Bot joins your channel and starts talking to viewers on its own. It answers questions and keeps up with the conversation. When it needs current info like the weather or today's news, it goes online to look it up.</p>
     <div class="hero-actions">
       <button class="btn btn-primary btn-lg" type="button" onclick="downloadLatest(this)">Download for Windows</button>
     </div>
@@ -281,7 +283,7 @@
     <div class="chat">
       <div class="chat-head"><span class="live-dot"></span>hannogeo</div>
       <div class="chat-msg">
-        <span class="chat-user" style="color:#cda927">VikoIsDumb</span>
+        <span class="chat-user" style="color:#d5af27">VikoIsDumb</span>
         <p>@bot do you know the weather right now?</p>
       </div>
       <div class="chat-msg">
@@ -289,7 +291,7 @@
         <p>Checking&hellip; 18&deg;C and clear today, good streaming weather.</p>
       </div>
       <div class="chat-msg">
-        <span class="chat-user" style="color:#da639b">Shreyards</span>
+        <span class="chat-user" style="color:#e45023">Arttuuh_27</span>
         <p>!ai any game recs for today?</p>
       </div>
       <div class="chat-msg">
@@ -304,19 +306,19 @@
   <h2>A bot your chat will actually talk to.</h2>
   <div class="features">
     <div class="feature feature-primary">
-      <h3>Responds like a regular, not a script.</h3>
-      <p>Set a personality in a sentence, add a short note about your regulars, and it handles the rest: greeting people, answering questions, keeping up with the conversation.</p>
+      <h3>Talks like one of the regulars.</h3>
+      <p>Set a personality in a sentence and jot a short note about your regulars. It handles the rest: greeting people, keeping up with the conversation.</p>
     </div>
     <div class="feature">
-      <h3>Signs in with your Twitch account.</h3>
-      <p>One OAuth sign-in and it knows your channel. No token generator, no copying long strings. Want it to post as a bot instead? Sign in a second account.</p>
+      <h3>Runs in any channel you point it at.</h3>
+      <p>Sign in your bot account once, then type the channel where it should talk. It works in your own chat or any other streamer's, with no tokens to copy.</p>
     </div>
     <div class="feature">
       <h3>Knows when to look things up.</h3>
       <p>For time-sensitive questions it searches the web and answers with current info rather than guessing.</p>
     </div>
   </div>
-  <p class="feature-note">Triggers by @mention, by command (!ai), or by reply, whichever your chat already does.</p>
+  <p class="feature-note">Triggers on @mention, !ai command, or reply, whatever your chat already does.</p>
 </section>
 
 <section class="section wrap" id="setup">
@@ -333,7 +335,7 @@
       <span class="step-num">02</span>
       <div>
         <h3>Sign in with Twitch</h3>
-        <p>Authorize your streamer account and the bot finds your channel on its own.</p>
+        <p>Sign in your bot account and type the channel where it should chat.</p>
       </div>
     </li>
     <li>
