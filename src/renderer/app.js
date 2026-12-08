@@ -162,20 +162,29 @@ function renderAuth() {
   );
 
   const name = botAccount.display_name || botAccount.login || '';
-  if (name) {
+  const expired = !!botAccount.expired || (!!name && !botAccount.access_token);
+  if (name && !expired) {
     b.status.textContent = `Signed in as @${name}`;
     b.status.classList.add('signed-in');
+    b.status.classList.remove('expired');
     b.signInBtn.style.display = 'none';
+    b.signOutBtn.style.display = '';
+  } else if (name && expired) {
+    b.status.textContent = `Session expired (@${name})`;
+    b.status.classList.remove('signed-in');
+    b.status.classList.add('expired');
+    b.signInBtn.textContent = 'Sign in again';
+    b.signInBtn.style.display = '';
     b.signOutBtn.style.display = '';
   } else {
     b.status.textContent = 'Not signed in';
-    b.status.classList.remove('signed-in');
+    b.status.classList.remove('signed-in', 'expired');
     b.signInBtn.style.display = '';
     b.signOutBtn.style.display = 'none';
   }
 }
 
-function showAuthCode(evt) {
+function showAuthBrowser(evt) {
   state.authOpen = true;
   const modal = $('#auth-modal');
   const body = $('#auth-body');
@@ -185,25 +194,21 @@ function showAuthCode(evt) {
     bridge.cancelSignIn();
     closeAuth();
   };
-  const uri = evt.verification_uri || 'https://www.twitch.tv/activate';
+  const uri = evt.authorize_url || '';
   body.innerHTML = `
     <div class="steps">
-      <div>1. Open the Twitch page (code already entered):</div>
-      <button class="btn btn-accent" id="auth-open">Open twitch.tv/activate</button>
-      <button class="btn btn-ghost btn-small" id="auth-copy-url">Copy link</button>
-      <div class="url-text">${escapeHtml(uri)}</div>
+      <div>Approve the app in your browser to sign in with your bot account.</div>
       <div style="height:8px"></div>
-      <div>2. Confirm this code in the field:</div>
       <div class="code-row">
-        <div class="code">${evt.user_code}</div>
-        <button class="btn btn-ghost btn-small" id="auth-copy-code">Copy</button>
+        <button class="btn btn-accent" id="auth-open">Open Twitch</button>
+        <button class="btn btn-ghost btn-small" id="auth-copy-url">Copy link</button>
       </div>
+      <div class="note" style="margin-top:8px">Tip: Use Copy link if your bot account is signed in on a different browser profile.</div>
       <div style="height:8px"></div>
-      <div class="muted">Waiting for you to authorize...</div>
+      <div class="muted">Waiting for authorization...</div>
     </div>`;
   $('#auth-open').addEventListener('click', () => openExternal(uri));
   $('#auth-copy-url').addEventListener('click', () => copyText(uri));
-  $('#auth-copy-code').addEventListener('click', () => copyText(evt.user_code));
   modal.hidden = false;
 }
 
@@ -484,12 +489,13 @@ function wireEvents() {
   });
 
   bridge.onAuthEvent((evt) => {
-    if (evt.type === 'code') showAuthCode(evt);
+    if (evt.type === 'browser') showAuthBrowser(evt);
     else if (evt.type === 'done') {
       closeAuth();
       toast(`Signed in as @${evt.info.login}`);
     } else if (evt.type === 'error') {
       if (state.authOpen) showAuthError(evt.error);
+      else toast(evt.error);
     }
   });
 

@@ -1,15 +1,15 @@
 'use strict';
 
 const path = require('path');
-const { app, BrowserWindow, ipcMain } = require('electron');
+const { app, BrowserWindow, ipcMain, shell } = require('electron');
 
 const { makeConfig } = require('./lib/config');
 const {
   AuthError,
-  startDeviceFlow,
-  pollForToken,
+  startBrowserAuthFlow,
+  exchangeCodeForToken,
   getUserInfo,
-  refreshStoredTokens,
+  ensureBotToken,
   getEffectiveSettings,
 } = require('./lib/twitch-auth');
 const { AIModule } = require('./lib/ai');
@@ -25,8 +25,24 @@ const ai = config.ai;
 const aiModule = new AIModule(ai);
 
 let win = null;
-let botState = { running: false, irc: null };
+let botState = { running: false, busy: false, irc: null, refreshTimer: null };
 let activeAuth = null;
+
+function _stopRefreshTimer() {
+  if (botState.refreshTimer) {
+    clearInterval(botState.refreshTimer);
+    botState.refreshTimer = null;
+  }
+}
+
+function _startRefreshTimer() {
+  _stopRefreshTimer();
+  botState.refreshTimer = setInterval(async () => {
+    if (!botState.running) return;
+    const res = await ensureBotToken(bot).catch(() => null);
+    if (res && res.refreshed) sendConfig();
+  }, 60 * 60 * 1000);
+}
 
 function send(channel, payload) {
   if (win && !win.isDestroyed()) {
@@ -44,41 +60,99 @@ function sendConfig() {
 
 // ── Bot control ──────────────────────────────────────────────────────────
 
-async function toggleBot() {
-  if (botState.running) {
-    if (botState.irc) await botState.irc.stop();
-    botState.running = false;
-    botState.irc = null;
-    send('bot:status', { running: false });
-    return { running: false };
+async function _connectBot({ forceRefresh = false, retriedAuth = false } = {}) {
+  const authRes = await ensureBotToken(bot, { forceRefresh });
+  if (authRes.refreshed || authRes.reason === 'expired') {
+    sendConfig();
   }
-
-  try {
-    await refreshStoredTokens(bot);
-  } catch (_e) {}
+  if (!authRes.ok) {
+    if (authRes.reason === 'expired') {
+      log(`Auth Error: ${authRes.message}`);
+    } else if (authRes.reason === 'network') {
+      log(`Connection Error: ${authRes.message}`);
+    }
+    send('bot:error', { message: authRes.message });
+    return { running: false, error: authRes.message };
+  }
 
   const eff = getEffectiveSettings(bot);
   if (!eff.TOKEN || !eff.NICK || !eff.CHANNEL) {
-    send('bot:error', { message: 'Missing credentials. Set up Bot Config first.' });
-    return { running: false, error: 'Missing credentials. Set up Bot Config first.' };
+    const msg = !eff.CHANNEL
+      ? 'Missing Streamer Channel in Bot Config.'
+      : 'Missing credentials. Set up Bot Config first.';
+    send('bot:error', { message: msg });
+    return { running: false, error: msg };
   }
 
   botState.running = true;
+  _startRefreshTimer();
   send('bot:status', { running: true });
 
   const merged = { ...bot.data, ...eff, MAX_CHARS: Math.max(25, Math.min(500, Number(ai.get('max_chars')) || 500)) };
   const irc = new IRCBot(merged, aiModule, log);
   botState.irc = irc;
 
-  irc.run().then(() => {
-    if (botState.running) {
+  irc.run().then(async (res) => {
+    if (botState.irc !== irc) return;
+    if (!botState.running || irc.stopped) {
+      _stopRefreshTimer();
       botState.running = false;
       botState.irc = null;
       send('bot:status', { running: false });
+      return;
     }
+
+    if (res && res.authFailed && !retriedAuth) {
+      log('Refreshing Twitch token and reconnecting...');
+      const next = await _connectBot({ forceRefresh: true, retriedAuth: true });
+      if (!next.running) {
+        _stopRefreshTimer();
+        botState.running = false;
+        botState.irc = null;
+        send('bot:status', { running: false });
+      }
+      return;
+    }
+
+    if (res && res.reconnect) {
+      const next = await _connectBot({ forceRefresh: false, retriedAuth: false });
+      if (!next.running) {
+        _stopRefreshTimer();
+        botState.running = false;
+        botState.irc = null;
+        send('bot:status', { running: false });
+      }
+      return;
+    }
+
+    _stopRefreshTimer();
+    botState.running = false;
+    botState.irc = null;
+    send('bot:status', { running: false });
   });
 
   return { running: true };
+}
+
+async function toggleBot() {
+  if (botState.busy) {
+    return { running: botState.running, busy: true };
+  }
+  botState.busy = true;
+  try {
+    if (botState.running) {
+      _stopRefreshTimer();
+      if (botState.irc) await botState.irc.stop();
+      botState.running = false;
+      botState.irc = null;
+      send('bot:status', { running: false });
+      return { running: false };
+    }
+
+    return await _connectBot();
+  } finally {
+    botState.busy = false;
+  }
 }
 
 // ── Auth ─────────────────────────────────────────────────────────────────
@@ -86,18 +160,22 @@ async function toggleBot() {
 function startSignIn(accountKey) {
   if (activeAuth) {
     activeAuth.cancelled = true;
+    if (activeAuth.cancel) activeAuth.cancel();
   }
-  activeAuth = { cancelled: false };
+  const session = { cancelled: false, cancel: null };
+  activeAuth = session;
 
   (async () => {
     try {
-      const flow = await startDeviceFlow();
-      send('auth:event', {
-        type: 'code',
-        user_code: flow.user_code,
-        verification_uri: flow.verification_uri || 'https://www.twitch.tv/activate',
+      const flow = startBrowserAuthFlow((url) => {
+        send('auth:event', { type: 'browser', authorize_url: url });
+        shell.openExternal(url);
       });
-      const tokens = await pollForToken(flow.device_code, flow.interval, () => activeAuth && activeAuth.cancelled);
+      session.cancel = flow.cancel;
+      const code = await flow.promise;
+      if (session.cancelled) return;
+      const tokens = await exchangeCodeForToken(code);
+      if (session.cancelled) return;
       let info = null;
       try {
         info = await getUserInfo(tokens.access_token);
@@ -116,14 +194,14 @@ function startSignIn(accountKey) {
       };
       bot.set('TWITCH_AUTH', auth);
       bot.save();
-      activeAuth = null;
+      if (activeAuth === session) activeAuth = null;
       send('auth:event', { type: 'done', account: accountKey, info });
       sendConfig();
     } catch (e) {
-      if (activeAuth && !activeAuth.cancelled) {
+      if (!session.cancelled) {
         send('auth:event', { type: 'error', error: e.message || 'Sign-in failed.' });
       }
-      activeAuth = null;
+      if (activeAuth === session) activeAuth = null;
     }
   })();
 }
@@ -231,7 +309,10 @@ ipcMain.handle('auth:sign-in', (_e, accountKey) => {
 ipcMain.handle('auth:sign-out', (_e, accountKey) => signOut(accountKey));
 
 ipcMain.handle('auth:cancel', () => {
-  if (activeAuth) activeAuth.cancelled = true;
+  if (activeAuth) {
+    activeAuth.cancelled = true;
+    if (activeAuth.cancel) activeAuth.cancel();
+  }
   return { ok: true };
 });
 
@@ -264,11 +345,18 @@ app.whenReady().then(() => {
 
   setTimeout(() => checkUpdate(), 3000);
 
-  const eff = getEffectiveSettings(bot);
-  if (eff.TOKEN) {
+  const auth = bot.get('TWITCH_AUTH') || {};
+  if (auth.bot && auth.bot.expired) {
     setTimeout(() => {
-      toggleBot();
+      log('Auth Error: Twitch session expired. Please sign in again in Bot Config.');
     }, 1500);
+  } else {
+    const eff = getEffectiveSettings(bot);
+    if (eff.TOKEN) {
+      setTimeout(() => {
+        toggleBot();
+      }, 1500);
+    }
   }
 });
 

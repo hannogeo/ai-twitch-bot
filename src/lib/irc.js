@@ -61,6 +61,11 @@ class IRCBot {
     this.logCallback = logCallback;
     this.sock = null;
     this.stopped = false;
+    this._authenticated = false;
+    this._joined = false;
+    this._authFailed = false;
+    this._reconnectRequested = false;
+    this._disconnectMsgSent = false;
     this.rateLimiter = new RateLimiter(19, 30);
     this.lastChannelSend = 0;
     this._buffer = '';
@@ -97,7 +102,7 @@ class IRCBot {
     const cfg = this.config;
     const sock = this.sock;
     if (!sock) return;
-    if (cfg.DISCONNECT_MSG_ENABLED && !this._disconnectMsgSent) {
+    if (this._joined && cfg.DISCONNECT_MSG_ENABLED && !this._disconnectMsgSent) {
       this._disconnectMsgSent = true;
       try {
         const ok = await this._rateLimitedSend(`PRIVMSG #${cfg.CHANNEL} :${cfg.DISCONNECT_MSG}\r\n`);
@@ -115,16 +120,65 @@ class IRCBot {
       this._send('PONG :tmi.twitch.tv\r\n');
       return;
     }
-    if (!line.includes('PRIVMSG')) return;
 
     const cfg = this.config;
+    const nickLower = String(cfg.NICK || '').toLowerCase().trim();
+    const chanLower = String(cfg.CHANNEL || '').toLowerCase().trim();
+
+    if (!this._authenticated && /^:tmi\.twitch\.tv 001\b/.test(line)) {
+      this._authenticated = true;
+      this._send(`JOIN #${chanLower}\r\n`);
+      return;
+    }
+
+    if (this._authenticated && !this._joined && nickLower && chanLower) {
+      const escNick = nickLower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const escChan = chanLower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (new RegExp(`^:${escNick}!.*\\sJOIN\\s+#${escChan}(?:\\s|$)`, 'i').test(line)) {
+        this._joined = true;
+        this.logCallback(`Connected to #${cfg.CHANNEL}`);
+        if (cfg.CONNECT_MSG_ENABLED) {
+          this._rateLimitedSend(`PRIVMSG #${chanLower} :${cfg.CONNECT_MSG}\r\n`).then((ok) => {
+            if (ok) this.logCallback(`BOT -> #${cfg.CHANNEL}: ${cfg.CONNECT_MSG}`);
+          }).catch(() => {});
+        }
+        return;
+      }
+    }
+
+    if (line.startsWith(':tmi.twitch.tv NOTICE ')) {
+      const msgIdx = line.indexOf(' :');
+      const notice = msgIdx >= 0 ? line.slice(msgIdx + 2).trim() : line;
+      const lower = notice.toLowerCase();
+      if (!this._authenticated && (lower.includes('login') || lower.includes('auth'))) {
+        this._authFailed = true;
+        this.logCallback(`Authentication Error: ${notice}`);
+        if (this.sock) {
+          try { this.sock.destroy(); } catch (_e) {}
+        }
+      } else {
+        this.logCallback(`Twitch Notice: ${notice}`);
+      }
+      return;
+    }
+
+    if (line === ':tmi.twitch.tv RECONNECT' || line.startsWith(':tmi.twitch.tv RECONNECT ')) {
+      this._reconnectRequested = true;
+      this.logCallback('Twitch requested reconnect...');
+      if (this.sock) {
+        try { this.sock.end(); } catch (_e) {}
+      }
+      return;
+    }
+
+    if (!line.includes('PRIVMSG')) return;
+
     const parsed = parseMessage(line);
     if (!parsed || !parsed.user || !parsed.message) return;
     const { user, message, tags } = parsed;
     this.logCallback(`${user}: ${message}`);
 
     const msgLower = message.toLowerCase();
-    const nickLower = String(cfg.NICK || '').toLowerCase();
     const parentUser = tags['reply-parent-user-login'];
 
     const tTag = cfg.TRIGGER_TAG !== false;
@@ -205,11 +259,16 @@ class IRCBot {
     return new Promise((resolve) => {
       if (!cfg.TOKEN || !cfg.NICK || !cfg.CHANNEL) {
         this.logCallback('Missing credentials in Bot Config.');
-        resolve();
+        resolve({ authFailed: false, reconnect: false });
         return;
       }
 
       this.stopped = false;
+      this._authenticated = false;
+      this._joined = false;
+      this._authFailed = false;
+      this._reconnectRequested = false;
+      this._disconnectMsgSent = false;
       this._buffer = '';
       this._queue = Promise.resolve();
 
@@ -219,16 +278,9 @@ class IRCBot {
           if (this.stopped) return;
           const token = this._normalizeToken(cfg.TOKEN);
           const nick = String(cfg.NICK).toLowerCase().trim();
+          this._send('CAP REQ :twitch.tv/tags twitch.tv/commands twitch.tv/membership\r\n');
           this._send(`PASS ${token}\r\n`);
           this._send(`NICK ${nick}\r\n`);
-          this._send('CAP REQ :twitch.tv/tags twitch.tv/commands twitch.tv/membership\r\n');
-          this._send(`JOIN #${cfg.CHANNEL}\r\n`);
-          this.logCallback(`Connected to #${cfg.CHANNEL}`);
-          if (cfg.CONNECT_MSG_ENABLED) {
-            this._rateLimitedSend(`PRIVMSG #${cfg.CHANNEL} :${cfg.CONNECT_MSG}\r\n`).then((ok) => {
-              if (ok) this.logCallback(`BOT -> #${cfg.CHANNEL}: ${cfg.CONNECT_MSG}`);
-            }).catch(() => {});
-          }
         }
       );
 
@@ -249,7 +301,7 @@ class IRCBot {
       this.sock.on('close', () => {
         this.sock = null;
         this.logCallback('Disconnected.');
-        resolve();
+        resolve({ authFailed: this._authFailed, reconnect: this._reconnectRequested });
       });
     });
   }

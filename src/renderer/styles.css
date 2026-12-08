@@ -712,6 +712,14 @@ textarea {
   background: var(--green);
 }
 
+.account-status.expired {
+  color: var(--red);
+}
+
+.account-status.expired::before {
+  background: var(--red);
+}
+
 .account-sub {
   color: var(--muted);
   font-size: 12px;
