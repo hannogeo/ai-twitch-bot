@@ -95,10 +95,12 @@ function renderStatus() {
   const badge = $('#status-badge');
   const btn = $('#btn-toggle');
   badge.classList.toggle('running', state.running);
-  badge.querySelector('.label').textContent = state.running ? 'RUNNING' : 'STOPPED';
+  badge.querySelector('.label').textContent = state.running ? 'Running' : 'Stopped';
+  const overview = $('#overview-status-text');
+  if (overview) overview.textContent = state.running ? 'Bot is live' : 'Bot is stopped';
   btn.classList.toggle('btn-stop', state.running);
   btn.classList.toggle('btn-start', !state.running);
-  btn.textContent = state.running ? '\u25A0 STOP BOT' : '\u25B6 START BOT';
+  btn.textContent = state.running ? 'Stop bot' : 'Start bot';
 }
 
 async function toggleBot() {
@@ -274,8 +276,32 @@ function renderBotConfig() {
   $('#in-cmds').value = cfg.COMMANDS || '!ai, !aichat';
   $('#in-streamer-user').value = cfg.STREAMER_USER || '';
   const effNick = nickLabel();
-  $('#sw-tag-label').textContent = `Activate on @${effNick || 'Bot'} Tag`;
+  $('#sw-tag-label').textContent = `Activate on @${effNick || 'Bot'} tag`;
   renderAuth();
+  renderOverviewMeta();
+}
+
+function renderOverviewMeta() {
+  const cfg = state.config.bot || {};
+  const auth = cfg.TWITCH_AUTH || {};
+  const botAccount = auth.bot || {};
+  const channel = (cfg.STREAMER_USER || '').replace(/^#/, '').trim();
+  const account = botAccount.display_name || botAccount.login || '';
+  $('#overview-channel').textContent = channel ? `#${channel}` : 'Not set';
+  $('#overview-account').textContent = account ? `@${account}` : 'Not signed in';
+}
+
+function renderUiConfig() {
+  const uiCfg = (state.config && state.config.ui) || {};
+  $('#sw-tray').checked = uiCfg.close_to_tray !== false;
+}
+
+function renderVersion(version) {
+  state.version = version || '';
+  const text = `v${state.version}`;
+  $('#about-version').textContent = text;
+  const titleVer = $('#titlebar-version');
+  if (titleVer) titleVer.textContent = text;
 }
 
 function nickLabel() {
@@ -453,6 +479,19 @@ function wireEvents() {
     $('#in-maxchars').value = clampMaxChars($('#in-maxchars-num').value);
   });
 
+  $('#sw-tray').addEventListener('change', async () => {
+    const enabled = $('#sw-tray').checked;
+    await bridge.saveUiConfig({ close_to_tray: enabled });
+    if (state.config) {
+      state.config.ui = { ...(state.config.ui || {}), close_to_tray: enabled };
+    }
+    toast(enabled ? 'Closing the window keeps the app in the tray' : 'Closing the window quits the app');
+  });
+
+  $('#check-update').addEventListener('click', () => {
+    bridge.checkUpdate({ manual: true });
+  });
+
   $('#ctx-add').addEventListener('click', async () => {
     const user = $('#ctx-user').value.trim().toLowerCase();
     const info = $('#ctx-info').value.trim();
@@ -482,10 +521,10 @@ function wireEvents() {
 
   bridge.onConfigChanged((payload) => {
     state.config = payload;
-    state.version = payload.version;
-    $('#about-version').textContent = `v${payload.version}`;
+    renderVersion(payload.version);
     renderBotConfig();
     renderAiConfig();
+    renderUiConfig();
   });
 
   bridge.onAuthEvent((evt) => {
@@ -511,7 +550,10 @@ function wireEvents() {
   bridge.onLog(appendLog);
 
   bridge.onUpdate((u) => {
-    if (u.type === 'none') return;
+    if (u.type === 'none') {
+      if (u.manual) toast('You are up to date');
+      return;
+    }
     state.update = u;
     renderUpdate();
   });
@@ -521,11 +563,11 @@ async function init() {
   wireEvents();
   const config = await bridge.getConfig();
   state.config = config;
-  state.version = config.version;
-  $('#about-version').textContent = `v${config.version}`;
+  renderVersion(config.version);
   renderStatus();
   renderBotConfig();
   renderAiConfig();
+  renderUiConfig();
   bridge.checkUpdate();
 }
 

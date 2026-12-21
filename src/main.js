@@ -1,7 +1,7 @@
 'use strict';
 
 const path = require('path');
-const { app, BrowserWindow, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, Tray, Menu, nativeImage } = require('electron');
 
 const { makeConfig } = require('./lib/config');
 const {
@@ -22,11 +22,16 @@ const VERSION = getLocalVersion(BASE_DIR);
 const config = makeConfig(BASE_DIR);
 const bot = config.bot;
 const ai = config.ai;
+const ui = config.ui;
 const aiModule = new AIModule(ai);
 
 let win = null;
+let tray = null;
 let botState = { running: false, busy: false, irc: null, refreshTimer: null };
 let activeAuth = null;
+let isQuitting = false;
+let shutdownStarted = false;
+let allowQuit = false;
 
 function _stopRefreshTimer() {
   if (botState.refreshTimer) {
@@ -45,6 +50,7 @@ function _startRefreshTimer() {
 }
 
 function send(channel, payload) {
+  if (channel === 'bot:status') updateTray();
   if (win && !win.isDestroyed()) {
     win.webContents.send(channel, payload);
   }
@@ -55,7 +61,7 @@ function log(line) {
 }
 
 function sendConfig() {
-  send('config:changed', { bot: bot.data, ai: ai.data, version: VERSION });
+  send('config:changed', { bot: bot.data, ai: ai.data, ui: ui.data, version: VERSION });
 }
 
 // ── Bot control ──────────────────────────────────────────────────────────
@@ -217,10 +223,15 @@ function signOut(accountKey) {
 
 // ── Update ───────────────────────────────────────────────────────────────
 
-async function checkUpdate() {
+async function checkUpdate(opts = {}) {
   cleanupUpdateArtifacts(BASE_DIR);
   const update = await checkForUpdate(BASE_DIR);
-  send('update:event', update ? { type: 'available', version: update.version, url: update.url } : { type: 'none' });
+  if (update) {
+    send('update:event', { type: 'available', version: update.version, url: update.url });
+  } else {
+    send('update:event', { type: 'none', manual: !!opts.manual });
+  }
+  return update;
 }
 
 async function startUpdate(url) {
@@ -241,17 +252,94 @@ async function startUpdate(url) {
   }
 }
 
-// ── Window ───────────────────────────────────────────────────────────────
+// ── Window / tray ────────────────────────────────────────────────────────
+
+function trayIconPath() {
+  const ico = path.join(BASE_DIR, 'assets', 'app-icon.ico');
+  const png = path.join(BASE_DIR, 'assets', 'app-icon.png');
+  const img = nativeImage.createFromPath(ico);
+  return img.isEmpty() ? png : ico;
+}
+
+function showWindow() {
+  if (isQuitting) return;
+  if (!win || win.isDestroyed()) {
+    createWindow();
+    return;
+  }
+  if (win.isMinimized()) win.restore();
+  if (!win.isVisible()) win.show();
+  win.focus();
+}
+
+function hideToTray() {
+  if (!win || win.isDestroyed()) return;
+  win.hide();
+  if (!ui.get('tray_hint_shown')) {
+    ui.set('tray_hint_shown', true);
+    ui.save();
+    try {
+      if (process.platform === 'win32' && tray) {
+        tray.displayBalloon({
+          icon: nativeImage.createFromPath(trayIconPath()),
+          title: 'AI Twitch Bot',
+          content: 'Still running in the system tray. Right-click the tray icon to quit.',
+        });
+      }
+    } catch (_e) {
+      // Balloons are best-effort.
+    }
+  }
+}
+
+function updateTray() {
+  if (!tray) return;
+  const running = botState.running;
+  tray.setToolTip(`AI Twitch Bot — ${running ? 'Running' : 'Stopped'}`);
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Open AI Twitch Bot', click: () => showWindow() },
+    {
+      label: running ? 'Stop bot' : 'Start bot',
+      enabled: !botState.busy,
+      click: () => {
+        toggleBot().finally(() => updateTray());
+      },
+    },
+    {
+      label: 'Check for updates…',
+      click: () => {
+        showWindow();
+        checkUpdate({ manual: true });
+      },
+    },
+    { type: 'separator' },
+    { label: 'Quit', click: () => quitApp() },
+  ]));
+}
+
+function createTray() {
+  if (tray) return;
+  tray = new Tray(trayIconPath());
+  tray.on('click', () => showWindow());
+  tray.on('double-click', () => showWindow());
+  updateTray();
+}
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 900,
-    height: 700,
-    minWidth: 620,
-    minHeight: 480,
+    width: 1020,
+    height: 740,
+    minWidth: 760,
+    minHeight: 560,
     title: 'AI Twitch Bot',
-    backgroundColor: '#121214',
-    icon: path.join(BASE_DIR, 'assets', 'app-icon.ico'),
+    backgroundColor: '#0e1015',
+    icon: trayIconPath(),
+    titleBarStyle: 'hidden',
+    titleBarOverlay: {
+      color: '#0c0e12',
+      symbolColor: '#aab2c2',
+      height: 40,
+    },
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -260,14 +348,53 @@ function createWindow() {
   });
   win.setMenuBarVisibility(false);
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  win.on('close', (e) => {
+    if (!isQuitting && ui.get('close_to_tray')) {
+      e.preventDefault();
+      hideToTray();
+    }
+  });
   win.on('closed', () => {
     win = null;
   });
 }
 
+async function stopBotForQuit() {
+  _stopRefreshTimer();
+  if (activeAuth) {
+    activeAuth.cancelled = true;
+    if (activeAuth.cancel) activeAuth.cancel();
+    activeAuth = null;
+  }
+  if (botState.irc) {
+    const irc = botState.irc;
+    botState.irc = null;
+    try {
+      await irc.stop();
+    } catch (_e) {
+      // Best-effort shutdown.
+    }
+  }
+  botState.running = false;
+}
+
+function beginShutdown() {
+  if (shutdownStarted) return;
+  shutdownStarted = true;
+  isQuitting = true;
+  stopBotForQuit().finally(() => {
+    allowQuit = true;
+    app.quit();
+  });
+}
+
+function quitApp() {
+  beginShutdown();
+}
+
 // ── IPC ──────────────────────────────────────────────────────────────────
 
-ipcMain.handle('config:get', () => ({ bot: bot.data, ai: ai.data, version: VERSION }));
+ipcMain.handle('config:get', () => ({ bot: bot.data, ai: ai.data, ui: ui.data, version: VERSION }));
 
 ipcMain.handle('config:save-bot', (_e, patch) => {
   if (patch && typeof patch === 'object') {
@@ -301,6 +428,14 @@ ipcMain.handle('config:set-chatter-context', (_e, patch) => {
   return { ok: true };
 });
 
+ipcMain.handle('config:save-ui', (_e, patch) => {
+  if (patch && typeof patch === 'object' && 'close_to_tray' in patch) {
+    ui.set('close_to_tray', !!patch.close_to_tray);
+    ui.save();
+  }
+  return { ok: true };
+});
+
 ipcMain.handle('auth:sign-in', (_e, accountKey) => {
   startSignIn(accountKey);
   return { ok: true };
@@ -318,7 +453,7 @@ ipcMain.handle('auth:cancel', () => {
 
 ipcMain.handle('bot:toggle', () => toggleBot());
 
-ipcMain.handle('update:check', () => checkUpdate());
+ipcMain.handle('update:check', (_e, opts) => checkUpdate(opts || {}));
 
 ipcMain.handle('update:start', (_e, url) => startUpdate(url));
 
@@ -336,14 +471,20 @@ ipcMain.handle('app:copy-text', (_e, text) => {
 
 // ── Lifecycle ────────────────────────────────────────────────────────────
 
-app.whenReady().then(() => {
+function onReady() {
+  createTray();
   createWindow();
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    showWindow();
   });
 
   setTimeout(() => checkUpdate(), 3000);
+
+  if (process.env.AITWITCHBOT_NO_AUTOSTART === '1') {
+    setTimeout(() => log('Auto-start skipped. Press Start bot when you want to connect.'), 1500);
+    return;
+  }
 
   const auth = bot.get('TWITCH_AUTH') || {};
   if (auth.bot && auth.bot.expired) {
@@ -358,9 +499,30 @@ app.whenReady().then(() => {
       }, 1500);
     }
   }
-});
+}
 
-app.on('window-all-closed', async () => {
-  if (botState.irc) await botState.irc.stop();
+if (!app.requestSingleInstanceLock()) {
   app.quit();
-});
+} else {
+  app.on('second-instance', () => showWindow());
+
+  app.whenReady().then(onReady);
+
+  // Route every quit (tray, window close, updater) through a clean shutdown.
+  app.on('before-quit', (e) => {
+    if (allowQuit) return;
+    e.preventDefault();
+    beginShutdown();
+  });
+
+  app.on('window-all-closed', () => {
+    if (!allowQuit) quitApp();
+  });
+
+  app.on('will-quit', () => {
+    if (tray) {
+      tray.destroy();
+      tray = null;
+    }
+  });
+}

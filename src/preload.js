@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('api', {
   getConfig: () => ipcRenderer.invoke('config:get'),
   saveBotConfig: (patch) => ipcRenderer.invoke('config:save-bot', patch),
   saveAiConfig: (patch) => ipcRenderer.invoke('config:save-ai', patch),
+  saveUiConfig: (patch) => ipcRenderer.invoke('config:save-ui', patch),
   setChatterContext: (patch) => ipcRenderer.invoke('config:set-chatter-context', patch),
 
   signIn: (accountKey) => ipcRenderer.invoke('auth:sign-in', accountKey),
@@ -14,7 +15,7 @@ contextBridge.exposeInMainWorld('api', {
 
   toggleBot: () => ipcRenderer.invoke('bot:toggle'),
 
-  checkUpdate: () => ipcRenderer.invoke('update:check'),
+  checkUpdate: (opts) => ipcRenderer.invoke('update:check', opts),
   startUpdate: (url) => ipcRenderer.invoke('update:start', url),
 
   openExternal: (url) => ipcRenderer.invoke('app:open-external', url),

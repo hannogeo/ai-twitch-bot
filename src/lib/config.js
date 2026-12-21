@@ -24,6 +24,11 @@ const AI_DEFAULTS = {
   max_chars: 500,
 };
 
+const UI_DEFAULTS = {
+  close_to_tray: true,
+  tray_hint_shown: false,
+};
+
 class JsonConfig {
   constructor(filePath, defaults) {
     this.filePath = filePath;
@@ -59,7 +64,8 @@ function makeConfig(baseDir) {
   const dataDir = path.join(baseDir, 'data');
   const bot = new JsonConfig(path.join(dataDir, 'bot_config.json'), BOT_DEFAULTS);
   const ai = new JsonConfig(path.join(dataDir, 'ai_config.json'), AI_DEFAULTS);
-  return { bot, ai, dataDir };
+  const ui = new JsonConfig(path.join(dataDir, 'ui_config.json'), UI_DEFAULTS);
+  return { bot, ai, ui, dataDir };
 }
 
-module.exports = { JsonConfig, makeConfig, BOT_DEFAULTS, AI_DEFAULTS };
+module.exports = { JsonConfig, makeConfig, BOT_DEFAULTS, AI_DEFAULTS, UI_DEFAULTS };
